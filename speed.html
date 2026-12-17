@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SpeedScope</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  color-scheme:light dark;
+  --bg:light-dark(#f6f6f4,#121314);
+  --panel:light-dark(#ffffff,#1b1c1e);
+  --ink:light-dark(#16171a,#ececea);
+  --muted:light-dark(#62656b,#9a9ca1);
+  --line:light-dark(#e2e2de,#2c2e31);
+  --accent:#d6452b;
+  --ok:light-dark(#1f7a4d,#4fc189);
+  --radius:8px;
+}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+header{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:12px 20px;border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{font-size:20px;margin:0;font-weight:700;letter-spacing:-.01em}
+#status{font-size:14px;color:var(--muted)}
+#status.err{color:var(--accent)}
+
+main{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:20px;padding:20px;max-width:1240px;margin:0 auto}
+@media(max-width:820px){main{grid-template-columns:minmax(0,1fr);padding:12px;gap:12px}}
+
+.cam{position:relative;background:#000;border-radius:var(--radius);overflow:hidden;aspect-ratio:4/3}
+.cam video,.cam canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.cam canvas{z-index:1}
+.cam .tag{position:absolute;left:10px;top:10px;z-index:2;font-size:13px;background:rgba(0,0,0,.6);color:#fff;padding:3px 8px;border-radius:4px}
+.cam .msg{position:absolute;inset:0;z-index:3;display:grid;place-items:center;color:#ddd;text-align:center;padding:24px;font-size:15px}
+.cam .calhelp{position:absolute;left:0;right:0;bottom:0;z-index:2;padding:12px 16px;background:rgba(0,0,0,.72);color:#fff;font-size:15px;text-align:center}
+
+.controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.btn{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);font-weight:500}
+.btn:hover{border-color:var(--muted)}
+.btn.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.seg{display:flex;border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+.seg button{border:0;background:none;padding:0 14px;min-height:44px;font-weight:500}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+label.sel{display:inline-flex;align-items:center;gap:6px;font-size:15px}
+label.sel select{min-height:44px;padding:0 8px;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel)}
+.hint{font-size:13px;color:var(--muted);margin:10px 0 0}
+#calBox{display:none;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px;padding:12px;border:1px solid var(--accent);border-radius:var(--radius)}
+#calBox.show{display:flex}
+#calBox input{width:90px;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:var(--radius);background:var(--bg)}
+
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:18px}
+.panel h2{font-size:17px;margin:0 0 4px}
+.panel p.sub{margin:0 0 14px;color:var(--muted);font-size:14px}
+.cal-state{font-size:14px;margin:0 0 14px;padding:8px 12px;border-radius:var(--radius);background:var(--bg)}
+.cal-state.none{color:var(--accent)}
+.cal-state.set{color:var(--ok)}
+
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:start;padding:8px 6px;border-bottom:1px solid var(--line)}
+th{font-size:13px;color:var(--muted);font-weight:500}
+td.spd{font-variant-numeric:tabular-nums;font-weight:600;font-size:17px}
+td.max{font-variant-numeric:tabular-nums;color:var(--muted)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:2px;margin-inline-end:6px;vertical-align:-1px}
+.empty{color:var(--muted);font-size:14px;padding:16px 4px}
+.caveat{margin-top:16px;border-top:1px solid var(--line);padding-top:12px;font-size:13px;color:var(--muted)}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:9;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:var(--radius);font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s}
+#toast.show{opacity:1}
+</style>
+</head>
+<body>
+<header>
+  <h1>SpeedScope</h1>
+  <span id="status" role="status">Loading detector…</span>
+</header>
+
+<main>
+  <section>
+    <div class="cam" id="cam">
+      <video id="video" playsinline muted></video>
+      <canvas id="overlay"></canvas>
+      <span class="tag" id="tag">Starting</span>
+      <div class="msg" id="msg">Waiting for camera permission…</div>
+      <div class="calhelp" id="calHelp" hidden></div>
+    </div>
+
+    <div class="controls">
+      <button class="btn primary" id="runBtn">Pause</button>
+      <button class="btn" id="flipBtn" type="button" hidden>Flip camera</button>
+      <button class="btn" id="calBtn" type="button">Set scale</button>
+      <div class="seg" role="group" aria-label="Units">
+        <button id="uMph" aria-pressed="true">mph</button>
+        <button id="uKmh" aria-pressed="false">km/h</button>
+      </div>
+      <label class="sel">Track
+        <select id="filter">
+          <option value="all">everything</option>
+          <option value="vehicle">vehicles</option>
+          <option value="person">people</option>
+        </select>
+      </label>
+    </div>
+
+    <div id="calBox">
+      <span id="calMsg">Tap two points a known distance apart.</span>
+      <input id="calDist" type="number" min="0" step="0.1" inputmode="decimal" placeholder="distance" disabled>
+      <select id="calUnit" disabled><option value="m">meters</option><option value="ft">feet</option></select>
+      <button class="btn primary" id="calSave" disabled>Save scale</button>
+      <button class="btn" id="calCancel">Cancel</button>
+    </div>
+
+    <p class="hint">Prop the phone up so it stays perfectly still (a moving camera makes everything look fast), aim it sideways at the road or path, then set the scale once.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Live speeds</h2>
+    <p class="sub">Everything moving in view, fastest first.</p>
+    <p class="cal-state none" id="calState">Not calibrated. Speeds show in pixels/second until you set the scale.</p>
+    <table>
+      <thead><tr><th>Object</th><th>Now</th><th>Top</th></tr></thead>
+      <tbody id="rows"><tr><td colspan="3" class="empty">Nothing moving yet.</td></tr></tbody>
+    </table>
+    <p class="caveat">This is an estimate, not a radar gun. It is most accurate for things crossing the frame sideways at the distance you calibrated. Objects moving toward the camera, or much nearer or farther than your scale line, will read wrong. Everything runs on this device; no video leaves it.</p>
+  </section>
+</main>
+<div id="toast" role="status"></div>
+
+<script>
+setTimeout(() => {
+  if (window.ssBooted) return;
+  const st = document.getElementById("status"), m = document.getElementById("msg");
+  st.textContent = "Couldn't download the detector. Check your connection and reload."; st.classList.add("err");
+  if (m) m.textContent = "The detector didn't load. Check your connection, then reload the page.";
+}, 20000);
+</script>
+<script type="module">
+import { ObjectDetector, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+
+window.ssBooted = true;
+const $ = id => document.getElementById(id);
+const CAL_KEY = "speedscope.cal.v1";
+const VEHICLES = new Set(["car","truck","bus","motorcycle","bicycle","train","boat"]);
+const PEOPLE = new Set(["person"]);
+const COLORS = { person:"#4fc189", car:"#d6452b", truck:"#e8913a", bus:"#e8913a", motorcycle:"#5b8def", bicycle:"#5b8def", default:"#9a9ca1" };
+
+const video = $("video"), canvas = $("overlay"), ctx = canvas.getContext("2d");
+let detector = null, running = true, lastVideoTime = -1;
+let units = "mph", filter = "all";
+let cal = loadCal();                 // {pixelDist, meters} or null
+let calMode = false, calPts = [];
+const tracks = new Map();
+let nextId = 1, now0 = 0;
+
+/* ---------- calibration storage ---------- */
+function loadCal(){ try{ const c = JSON.parse(localStorage.getItem(CAL_KEY)); return (c && c.pixelDist > 0 && c.meters > 0) ? c : null; }catch{ return null; } }
+function saveCal(c){ cal = c; try{ localStorage.setItem(CAL_KEY, JSON.stringify(c)); }catch{} renderCalState(); }
+const pxPerMeter = () => cal ? cal.pixelDist / cal.meters : 0;
+
+/* ---------- speed formatting ---------- */
+function speedText(mps){
+  if (!cal) return mps < 8 ? "still" : `${Math.round(mps)} px/s`;
+  if (mps < 0.5) return "still";
+  return units === "mph" ? `${Math.round(mps * 2.2369)} mph` : `${Math.round(mps * 3.6)} km/h`;
+}
+
+/* ---------- tracking ---------- */
+function iou(a, b){
+  const x1 = Math.max(a.x, b.x), y1 = Math.max(a.y, b.y);
+  const x2 = Math.min(a.x + a.w, b.x + b.w), y2 = Math.min(a.y + a.h, b.y + b.h);
+  const inter = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
+  const uni = a.w * a.h + b.w * b.h - inter;
+  return uni > 0 ? inter / uni : 0;
+}
+
+function updateTracks(dets, now){
+  const unmatched = new Set(tracks.keys());
+  for (const d of dets){
+    const dcx = d.x + d.w/2, dcy = d.y + d.h/2;
+    let best = null, bestScore = 0.02;
+    for (const id of unmatched){
+      const t = tracks.get(id);
+      let score = iou(d, t.box);
+      if (score < 0.2 && t.cls === d.cls){
+        // Fast movers can jump past their old box between frames; match them by nearby center instead.
+        const dist = Math.hypot(dcx - t.cx, dcy - t.cy), lim = Math.max(d.w, d.h) * 1.2;
+        if (dist < lim) score = 0.2 * (1 - dist / lim);
+      }
+      if (score > bestScore){ bestScore = score; best = id; }
+    }
+    if (best != null){
+      const t = tracks.get(best);
+      t.box = d; t.cx = dcx; t.cy = dcy; t.cls = d.cls; t.lastSeen = now;
+      t.hist.push({ t:now, cx:dcx, cy:dcy });
+      unmatched.delete(best);
+    } else {
+      const id = nextId++;
+      tracks.set(id, { id, box:d, cx:dcx, cy:dcy, cls:d.cls, hist:[{ t:now, cx:dcx, cy:dcy }], speed:0, maxSpeed:0, born:now, lastSeen:now });
+    }
+  }
+  for (const id of unmatched) if (now - tracks.get(id).lastSeen > 500) tracks.delete(id);
+
+  for (const t of tracks.values()){
+    t.hist = t.hist.filter(h => now - h.t <= 400);
+    if (t.hist.length >= 2){
+      const a = t.hist[0], b = t.hist[t.hist.length - 1], secs = (b.t - a.t) / 1000;
+      if (secs > 0.05){
+        const px = Math.hypot(b.cx - a.cx, b.cy - a.cy) / secs;     // pixels per second
+        const raw = cal ? px / pxPerMeter() : px;                   // m/s or px/s
+        t.speed = t.speed ? t.speed * 0.6 + raw * 0.4 : raw;
+        // Skip a brand-new track's first readings, which are noisy and would fake a top speed.
+        if (cal && now - t.born > 300 && t.hist.length >= 3 && t.speed > t.maxSpeed) t.maxSpeed = t.speed;
+      }
+    }
+  }
+}
+
+/* ---------- detection loop ---------- */
+function loop(){
+  requestAnimationFrame(loop);
+  if (!detector || !running || video.readyState < 2 || video.currentTime === lastVideoTime) return;
+  lastVideoTime = video.currentTime;
+  if (canvas.width !== video.videoWidth){ canvas.width = video.videoWidth; canvas.height = video.videoHeight; }
+
+  const now = performance.now();
+  const res = detector.detectForVideo(video, now);
+  const dets = [];
+  for (const d of res.detections || []){
+    const c = d.categories?.[0]; if (!c) continue;
+    const name = c.categoryName;
+    if (filter === "vehicle" && !VEHICLES.has(name)) continue;
+    if (filter === "person" && !PEOPLE.has(name)) continue;
+    if (filter === "all" && !VEHICLES.has(name) && !PEOPLE.has(name)) continue;
+    const b = d.boundingBox;
+    dets.push({ x:b.originX, y:b.originY, w:b.width, h:b.height, cls:name });
+  }
+  now0 = now;
+  updateTracks(dets, now);
+  draw();
+  renderRows();
+}
+
+function draw(){
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (calMode){ drawCal(); return; }
+  const fs = Math.max(14, Math.round(canvas.width / 32)), pad = 6, h = fs + pad;
+  ctx.lineWidth = Math.max(2, canvas.width / 320);
+  ctx.font = `600 ${fs}px Inter, sans-serif`;
+  ctx.textBaseline = "bottom";
+  for (const t of tracks.values()){
+    if (now0 - t.lastSeen > 120) continue;
+    const col = COLORS[t.cls] || COLORS.default, b = t.box;
+    ctx.strokeStyle = col;
+    ctx.strokeRect(b.x, b.y, b.w, b.h);
+    const label = `${t.cls} · ${speedText(t.speed)}`;
+    const w = ctx.measureText(label).width + pad * 2;
+    const x = Math.max(0, Math.min(b.x, canvas.width - w)), y = Math.max(0, b.y - h);
+    ctx.fillStyle = col;
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = "#fff";
+    ctx.fillText(label, x + pad, y + h - pad / 2);
+  }
+}
+
+function drawCal(){
+  ctx.strokeStyle = "#d6452b"; ctx.fillStyle = "#d6452b";
+  ctx.lineWidth = Math.max(3, canvas.width / 240);
+  for (const p of calPts){ ctx.beginPath(); ctx.arc(p.x, p.y, ctx.lineWidth * 2, 0, 7); ctx.fill(); }
+  if (calPts.length === 2){
+    ctx.beginPath(); ctx.moveTo(calPts[0].x, calPts[0].y); ctx.lineTo(calPts[1].x, calPts[1].y); ctx.stroke();
+  }
+}
+
+/* ---------- side table ---------- */
+const esc = s => String(s).replace(/[&<>]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;" }[c]));
+function renderRows(){
+  const live = [...tracks.values()].filter(t => now0 - t.lastSeen < 300 && speedText(t.speed) !== "still").sort((a,b) => b.speed - a.speed);
+  const tb = $("rows");
+  if (!live.length){ tb.innerHTML = `<tr><td colspan="3" class="empty">Nothing moving yet.</td></tr>`; return; }
+  tb.innerHTML = live.slice(0, 12).map(t => `<tr>
+    <td><span class="dot" style="background:${COLORS[t.cls] || COLORS.default}"></span>${esc(t.cls)} #${t.id}</td>
+    <td class="spd">${esc(speedText(t.speed))}</td>
+    <td class="max">${cal ? esc(speedText(t.maxSpeed)) : "—"}</td></tr>`).join("");
+}
+function renderCalState(){
+  const el = $("calState");
+  if (cal){ el.className = "cal-state set"; el.textContent = `Calibrated: ${cal.pixelDist.toFixed(0)} px = ${cal.meters.toFixed(2)} m. Tap "Set scale" to redo.`; }
+  else { el.className = "cal-state none"; el.textContent = "Not calibrated. Speeds show in pixels/second until you set the scale."; }
+}
+
+/* ---------- calibration flow ---------- */
+function tapToCanvas(e){
+  const r = canvas.getBoundingClientRect();
+  const scale = Math.max(r.width / canvas.width, r.height / canvas.height);
+  const offX = (r.width - canvas.width * scale) / 2, offY = (r.height - canvas.height * scale) / 2;
+  const x = (e.clientX - r.left - offX) / scale, y = (e.clientY - r.top - offY) / scale;
+  return { x:Math.max(0, Math.min(canvas.width, x)), y:Math.max(0, Math.min(canvas.height, y)) };
+}
+$("calBtn").onclick = () => {
+  calMode = true; calPts = [];
+  $("calBox").classList.add("show");
+  $("calHelp").hidden = false; $("calHelp").textContent = "Tap the first point.";
+  ["calDist","calUnit","calSave"].forEach(i => $(i).disabled = true);
+  $("calMsg").textContent = "Tap two points a known distance apart (fewest moving objects, flat ground).";
+};
+canvas.addEventListener("click", e => {
+  if (!calMode || calPts.length >= 2) return;
+  calPts.push(tapToCanvas(e));
+  $("calHelp").textContent = calPts.length === 1 ? "Tap the second point." : "Now type the real distance between them.";
+  if (calPts.length === 2){
+    ["calDist","calUnit","calSave"].forEach(i => $(i).disabled = false);
+    $("calDist").focus();
+  }
+  draw();
+});
+$("calSave").onclick = () => {
+  const v = parseFloat($("calDist").value);
+  if (!(v > 0)){ toast("Enter a distance greater than 0."); return; }
+  const meters = $("calUnit").value === "ft" ? v * 0.3048 : v;
+  const pixelDist = Math.hypot(calPts[1].x - calPts[0].x, calPts[1].y - calPts[0].y);
+  if (pixelDist < 5){ toast("Those points are too close together."); return; }
+  saveCal({ pixelDist, meters });
+  for (const t of tracks.values()) t.maxSpeed = 0;
+  endCal(); toast("Scale saved.");
+};
+$("calCancel").onclick = () => { endCal(); };
+function endCal(){ calMode = false; calPts = []; $("calBox").classList.remove("show"); $("calHelp").hidden = true; $("calDist").value = ""; draw(); }
+
+/* ---------- controls ---------- */
+$("runBtn").onclick = () => { running = !running; $("runBtn").textContent = running ? "Pause" : "Resume"; $("tag").textContent = running ? "Live" : "Paused"; };
+function setUnits(u){ units = u; $("uMph").setAttribute("aria-pressed", u === "mph"); $("uKmh").setAttribute("aria-pressed", u === "kmh"); renderRows(); }
+$("uMph").onclick = () => setUnits("mph");
+$("uKmh").onclick = () => setUnits("kmh");
+$("filter").onchange = e => { filter = e.target.value; tracks.clear(); };
+
+let toastTimer;
+function toast(t){ const el = $("toast"); el.textContent = t; el.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("show"), 2200); }
+
+/* ---------- camera ---------- */
+async function openCamera(pick){
+  const stream = await navigator.mediaDevices.getUserMedia({ video:{ ...pick, width:{ ideal:960 }, height:{ ideal:720 } }, audio:false });
+  video.srcObject?.getTracks().forEach(t => t.stop());
+  video.srcObject = stream; await video.play();
+  lastVideoTime = -1;
+  return stream.getVideoTracks()[0].getSettings().deviceId;
+}
+$("flipBtn").onclick = async () => {
+  const btn = $("flipBtn"); btn.disabled = true;
+  const current = video.srcObject?.getVideoTracks()[0]?.getSettings().deviceId;
+  try{
+    const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
+    const next = cams[(cams.findIndex(c => c.deviceId === current) + 1) % cams.length];
+    await openCamera({ deviceId:{ exact:next.deviceId } });
+    toast("Switched camera. Re-calibrate if the view changed.");
+  }catch{ toast("Couldn't switch cameras"); }
+  finally{ btn.disabled = false; }
+};
+
+/* ---------- boot ---------- */
+async function boot(){
+  renderCalState();
+  const status = $("status");
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia){
+    status.textContent = "Camera needs https."; status.classList.add("err");
+    $("msg").textContent = "Open this page over https to use the camera."; return;
+  }
+  try{
+    await openCamera({ facingMode:"environment" });
+    const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
+    $("flipBtn").hidden = cams.length < 2;
+    $("msg").textContent = "Loading detector…";
+  }catch{
+    status.textContent = "Camera blocked"; status.classList.add("err");
+    $("msg").textContent = "Camera access was denied. Allow it in your browser's site settings and reload."; return;
+  }
+  try{
+    const files = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+    const opts = d => ({ baseOptions:{ modelAssetPath:"https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite", delegate:d },
+      runningMode:"VIDEO", scoreThreshold:0.4, maxResults:10 });
+    try{ detector = await ObjectDetector.createFromOptions(files, opts("GPU")); }
+    catch{ detector = await ObjectDetector.createFromOptions(files, opts("CPU")); }
+  }catch{
+    status.textContent = "Couldn't load the detector. Check your connection and reload."; status.classList.add("err"); return;
+  }
+  $("msg").remove();
+  $("tag").textContent = "Live";
+  status.textContent = "Ready. Point it at the road and set the scale.";
+  loop();
+}
+boot();
+</script>
+</body>
+</html>
