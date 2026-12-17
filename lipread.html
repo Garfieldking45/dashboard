@@ -80,6 +80,12 @@ form.add input{flex:1;min-height:44px;padding:0 12px;border:1px solid var(--line
 #cands .bar span{display:block;height:100%;background:var(--ink)}
 #cands li:first-child .bar span{background:var(--accent)}
 #cands .pct{text-align:end;color:var(--muted)}
+#cands li{padding:6px 8px;margin:0 -8px 4px;border-radius:6px;cursor:pointer}
+#cands li:hover{background:var(--bg)}
+#cands li.taught{background:light-dark(#e6f4ec,#17301f)}
+.teach{font-size:13px;color:var(--muted);margin:-8px 0 14px}
+.cam .prompt{position:absolute;left:0;right:0;bottom:0;padding:14px 16px;background:linear-gradient(transparent,rgba(0,0,0,.75));color:#fff;font-size:clamp(22px,4vw,32px);font-weight:700;line-height:1.15}
+.cam .prompt small{display:block;font-size:14px;font-weight:500;opacity:.8}
 .transcript{border-top:1px solid var(--line);padding-top:12px}
 .transcript h3{font-size:14px;margin:0 0 6px;color:var(--muted);font-weight:500}
 #transcript{min-height:48px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--bg);overflow-wrap:anywhere}
@@ -108,6 +114,7 @@ form.add input{flex:1;min-height:44px;padding:0 12px;border:1px solid var(--line
       <video id="video" playsinline muted></video>
       <canvas id="overlay"></canvas>
       <span class="tag" id="camTag">Starting</span>
+      <div class="prompt" id="prompt" hidden></div>
       <div class="msg" id="camMsg">Waiting for camera permission…</div>
     </div>
     <div class="controls">
@@ -119,14 +126,14 @@ form.add input{flex:1;min-height:44px;padding:0 12px;border:1px solid var(--line
 
   <section class="panel" id="trainPanel">
     <h2>Your words</h2>
-    <p class="sub">Add the words or phrases you want it to read. Mouth each one at least 3 times. 5 is better.</p>
+    <p class="sub">Add the words or phrases you want it to read. Mouth each one 3 times. For the easy way, turn on Auto-detect and just mouth the word on screen 3 times with a pause between. It moves to the next word by itself.</p>
     <form class="add" id="addForm">
       <input id="newPhrase" placeholder="Add a word or phrase" maxlength="60" autocomplete="off" aria-label="New word or phrase">
       <button class="btn primary" type="submit">Add</button>
     </form>
     <div class="row" style="margin:0 0 14px">
       <button class="btn" id="starterBtn" type="button">Add starter words</button>
-      <label class="toggle"><input type="checkbox" id="advance" checked> Jump to next word after 5 samples</label>
+      <label class="toggle"><input type="checkbox" id="advance" checked> Jump to next word after 3 samples</label>
     </div>
     <ul id="phrases"></ul>
 
@@ -146,6 +153,7 @@ form.add input{flex:1;min-height:44px;padding:0 12px;border:1px solid var(--line
     <p class="sub" id="readSub">Mouth one of your trained words.</p>
     <div id="result" class="unsure">…</div>
     <ul id="cands"></ul>
+    <p class="teach" id="teach" hidden>Tap the word you actually mouthed and it learns from that try.</p>
     <div class="transcript">
       <h3>Transcript</h3>
       <div id="transcript" aria-live="polite"></div>
@@ -167,7 +175,7 @@ const STORE_KEY = "lipread.v1";
 const MIN_FRAMES = 6;
 const MAX_LEN = 40;          // sequences are resampled to at most this many frames
 const UNSURE_BELOW = 0.45;   // top match probability below this shows "Not sure"
-const TARGET = 5;            // samples per word before auto-advancing
+const TARGET = 3;            // samples per word before auto-advancing
 
 // Landmark indices (MediaPipe face mesh)
 const OUTER = [61,185,40,39,37,0,267,269,270,409,291,375,321,405,314,17,84,181,91,146];
@@ -185,6 +193,7 @@ let recording = false, frames = [], lastVideoTime = -1, smooth = null, faceSeen 
 let auto = { on:false, active:false, above:0, below:0, prev:null, energy:0 };
 let db = load(), norm = null;
 const transcript = [];
+const last = { seq:null, added:false };
 
 /* ---------- storage ---------- */
 function load(){
@@ -281,7 +290,7 @@ function stopCapture(){
   setTag("Ready");
   const seq = frames; frames = [];
   if (seq.length < MIN_FRAMES){ toast("Too short. Hold a little longer."); return; }
-  if (mode === "train") addSample(seq); else showResult(classify(seq));
+  if (mode === "train") addSample(seq); else { last.seq = seq; showResult(classify(seq)); }
 }
 
 function addSample(seq){
@@ -292,7 +301,7 @@ function addSample(seq){
   if ($("advance").checked && p.samples.length >= TARGET){
     const next = db.phrases.filter(x => x.samples.length < TARGET).sort((a,b)=>a.samples.length-b.samples.length)[0];
     if (next){ selectedId = next.id; msg += `. Next: "${next.text}"`; }
-    else msg += ". Every word has 5 samples. Try the Read tab!";
+    else msg += `. Every word has ${TARGET} samples. Try the Read tab!`;
   }
   save(); renderPhrases();
   toast(msg);
@@ -368,7 +377,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">"
 
 function renderPhrases(){
   const ul = $("phrases");
-  if (!db.phrases.length){ ul.innerHTML = `<li class="empty">No words yet. Start with a few that look different on the lips, like "yes", "no", "hello", "thank you".</li>`; return; }
+  if (!db.phrases.length){ ul.innerHTML = `<li class="empty">No words yet. Start with a few that look different on the lips, like "yes", "no", "hello", "thank you".</li>`; updatePrompt(); return; }
   ul.innerHTML = db.phrases.map(p => `
     <li class="${p.id===selectedId?"sel":""}" data-id="${esc(p.id)}">
       <button class="pick" aria-pressed="${p.id===selectedId}">${esc(p.text)}</button>
@@ -377,7 +386,13 @@ function renderPhrases(){
       <button class="del rm" aria-label="Delete ${esc(p.text)}" title="Delete word">×</button>
     </li>`).join("");
   ul.querySelector("li.sel")?.scrollIntoView({ block:"nearest" });
-  updateReadHint();
+  updateReadHint(); updatePrompt();
+}
+
+function updatePrompt(){
+  const el = $("prompt"), p = db.phrases.find(x => x.id === selectedId);
+  el.hidden = mode !== "train" || !p;
+  if (p) el.innerHTML = `<small>Mouth this word</small>${esc(p.text)} <small>${p.samples.length} of ${TARGET} done</small>`;
 }
 
 function updateReadHint(){
@@ -391,8 +406,24 @@ function showResult(scores){
   const top = scores[0], sure = top.p >= UNSURE_BELOW;
   r.textContent = sure ? top.text : `Not sure (${top.text}?)`;
   r.className = sure ? "" : "unsure";
-  c.innerHTML = scores.slice(0,4).map(s => `<li><span>${esc(s.text)}</span><span class="pct">${Math.round(s.p*100)}%</span><span class="bar"><span style="width:${(s.p*100).toFixed(1)}%"></span></span></li>`).join("");
+  c.innerHTML = scores.slice(0,4).map(s => `<li data-text="${esc(s.text)}" tabindex="0" role="button" aria-label="I mouthed ${esc(s.text)}"><span>${esc(s.text)}</span><span class="pct">${Math.round(s.p*100)}%</span><span class="bar"><span style="width:${(s.p*100).toFixed(1)}%"></span></span></li>`).join("");
+  $("teach").hidden = false;
+  last.added = sure;
   if (sure){ transcript.push(top.text); renderTranscript(); }
+}
+
+/* Learn while using: the tapped candidate gets the last try as a new sample. */
+function teach(text){
+  if (!last.seq) return;
+  const p = db.phrases.find(x => x.text === text);
+  if (!p) return;
+  p.samples.push(last.seq.map(fr => fr.map(v => Math.round(v*1000)/1000)));
+  last.seq = null;
+  if (last.added) transcript[transcript.length-1] = text; else transcript.push(text);
+  renderTranscript(); save(); renderPhrases();
+  $("result").textContent = text; $("result").className = "";
+  document.querySelector(`#cands li[data-text="${CSS.escape(text)}"]`)?.classList.add("taught");
+  toast(`Learned. "${text}" now has ${p.samples.length} samples`);
 }
 const renderTranscript = () => $("transcript").textContent = transcript.join(" ");
 
@@ -404,9 +435,12 @@ function setMode(m){
   $("readPanel").hidden = m !== "read";
   $("hold").textContent = m === "train" ? "Hold to record sample" : "Hold to mouth";
   if (recording) stopCapture();
+  updatePrompt();
 }
 
 /* ---------- events ---------- */
+$("cands").addEventListener("click", e => { const li = e.target.closest("li[data-text]"); if (li) teach(li.dataset.text); });
+$("cands").addEventListener("keydown", e => { if ((e.key==="Enter"||e.key===" ") && e.target.dataset.text){ e.preventDefault(); teach(e.target.dataset.text); } });
 $("tab-train").onclick = () => setMode("train");
 $("tab-read").onclick = () => setMode("read");
 
