@@ -38,6 +38,7 @@ main{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:20px;p
 .cam canvas{z-index:1}
 .cam .tag{position:absolute;left:10px;top:10px;z-index:2;font-size:13px;background:rgba(0,0,0,.6);color:#fff;padding:3px 8px;border-radius:4px}
 .cam .msg{position:absolute;inset:0;z-index:3;display:grid;place-items:center;color:#ddd;text-align:center;padding:24px;font-size:15px}
+.cam .tag,.cam .calhelp{pointer-events:none}
 .cam .calhelp{position:absolute;left:0;right:0;bottom:0;z-index:2;padding:12px 16px;background:rgba(0,0,0,.72);color:#fff;font-size:15px;text-align:center}
 
 .controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}
@@ -58,6 +59,7 @@ label.sel select{min-height:44px;padding:0 8px;border:1px solid var(--line);bord
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:18px}
 .panel h2{font-size:17px;margin:0 0 4px}
 .panel p.sub{margin:0 0 14px;color:var(--muted);font-size:14px}
+.scalemode{margin:0 0 10px;width:max-content;max-width:100%}
 .cal-state{font-size:14px;margin:0 0 14px;padding:8px 12px;border-radius:var(--radius);background:var(--bg)}
 .cal-state.none{color:var(--accent)}
 .cal-state.set{color:var(--ok)}
@@ -115,18 +117,22 @@ td.max{font-variant-numeric:tabular-nums;color:var(--muted)}
       <button class="btn" id="calCancel">Cancel</button>
     </div>
 
-    <p class="hint">Prop the phone up so it stays perfectly still (a moving camera makes everything look fast), aim it sideways at the road or path, then set the scale once.</p>
+    <p class="hint">Prop the phone up at about chest height so it stays perfectly still (a moving camera makes everything look fast), and aim it sideways at the road or path. Auto scale works right away.</p>
   </section>
 
   <section class="panel">
     <h2>Live speeds</h2>
     <p class="sub">Everything moving in view, fastest first.</p>
-    <p class="cal-state none" id="calState">Not calibrated. Speeds show in pixels/second until you set the scale.</p>
+    <div class="seg scalemode" role="group" aria-label="Scale">
+      <button id="mAuto" aria-pressed="true">Auto scale</button>
+      <button id="mManual" aria-pressed="false">My scale</button>
+    </div>
+    <p class="cal-state set" id="calState">Auto scale is on.</p>
     <table>
       <thead><tr><th>Object</th><th>Now</th><th>Top</th></tr></thead>
       <tbody id="rows"><tr><td colspan="3" class="empty">Nothing moving yet.</td></tr></tbody>
     </table>
-    <p class="caveat">This is an estimate, not a radar gun. It is most accurate for things crossing the frame sideways at the distance you calibrated. Objects moving toward the camera, or much nearer or farther than your scale line, will read wrong. Everything runs on this device; no video leaves it.</p>
+    <p class="caveat">This is an estimate, not a radar gun. Auto scale assumes average sizes, so kids read faster than they are going, SUVs a little slower, and trucks can be off either way. My scale is best for things crossing at the distance of your line. In both modes, anything moving toward the camera reads slow. Everything runs on this device; no video leaves it.</p>
   </section>
 </main>
 <div id="toast" role="status"></div>
@@ -144,7 +150,12 @@ import { ObjectDetector, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@m
 
 window.ssBooted = true;
 const $ = id => document.getElementById(id);
-const CAL_KEY = "speedscope.cal.v1";
+const CAL_KEY = "speedscope.cal.v1", MODE_KEY = "speedscope.mode.v1";
+// Typical heights in meters. Height is used because it barely changes with viewing angle,
+// and a car driving in from the side is cut off in width, not height.
+const REF_H = { person:1.7, car:1.55, truck:2.3, bus:3.1, motorcycle:1.2, bicycle:1.05, train:4.0 };
+const MIN_H = 20;   // px; boxes shorter than this are too small to size reliably
+const EDGE = 3;     // px; a box this close to the frame edge is cut off by it
 const VEHICLES = new Set(["car","truck","bus","motorcycle","bicycle","train","boat"]);
 const PEOPLE = new Set(["person"]);
 const COLORS = { person:"#4fc189", car:"#d6452b", truck:"#e8913a", bus:"#e8913a", motorcycle:"#5b8def", bicycle:"#5b8def", default:"#9a9ca1" };
@@ -153,6 +164,7 @@ const video = $("video"), canvas = $("overlay"), ctx = canvas.getContext("2d");
 let detector = null, running = true, lastVideoTime = -1;
 let units = "mph", filter = "all";
 let cal = loadCal();                 // {pixelDist, meters} or null
+let scaleMode = (() => { try{ return localStorage.getItem(MODE_KEY) === "manual" ? "manual" : "auto"; }catch{ return "auto"; } })();
 let calMode = false, calPts = [];
 const tracks = new Map();
 let nextId = 1, now0 = 0;
@@ -163,11 +175,15 @@ function saveCal(c){ cal = c; try{ localStorage.setItem(CAL_KEY, JSON.stringify(
 const pxPerMeter = () => cal ? cal.pixelDist / cal.meters : 0;
 
 /* ---------- speed formatting ---------- */
-function speedText(mps){
-  if (!cal) return mps < 8 ? "still" : `${Math.round(mps)} px/s`;
-  if (mps < 0.5) return "still";
-  return units === "mph" ? `${Math.round(mps * 2.2369)} mph` : `${Math.round(mps * 3.6)} km/h`;
+// Speeds are m/s in auto mode or with a saved scale, otherwise px/s.
+const metric = () => scaleMode === "auto" || !!cal;
+function speedText(v){
+  if (!Number.isFinite(v)) return "…";
+  if (!metric()) return v < 8 ? "still" : `${Math.round(v)} px/s`;
+  if (v < 0.5) return "still";
+  return units === "mph" ? `${Math.round(v * 2.2369)} mph` : `${Math.round(v * 3.6)} km/h`;
 }
+const trackText = t => t.far ? "too far" : speedText(t.speed);
 
 /* ---------- tracking ---------- */
 function iou(a, b){
@@ -178,10 +194,25 @@ function iou(a, b){
   return uni > 0 ? inter / uni : 0;
 }
 
-function updateTracks(dets, now){
+const median = a => { if (!a.length) return 0; const b = a.slice().sort((x,y) => x-y); return b[b.length >> 1]; };
+
+// Movement between two snapshots of a box. While the box is cut off by the left or right edge
+// its center moves at half speed, so follow whichever edge is fully visible in both.
+function moved(a, b){
+  let dx;
+  if (!a.cl && !a.cr && !b.cl && !b.cr) dx = (b.l + b.r - a.l - a.r) / 2;
+  else if (!a.cl && !b.cl) dx = b.l - a.l;
+  else if (!a.cr && !b.cr) dx = b.r - a.r;
+  else return NaN;
+  return Math.hypot(dx, b.cy - a.cy);
+}
+
+function updateTracks(dets, now, W, H){
   const unmatched = new Set(tracks.keys());
   for (const d of dets){
     const dcx = d.x + d.w/2, dcy = d.y + d.h/2;
+    const snap = { t:now, l:d.x, r:d.x + d.w, cy:dcy, cl:d.x <= EDGE, cr:d.x + d.w >= W - EDGE };
+    const fullHeight = d.y > EDGE && d.y + d.h < H - EDGE;
     let best = null, bestScore = 0.02;
     for (const id of unmatched){
       const t = tracks.get(id);
@@ -193,30 +224,40 @@ function updateTracks(dets, now){
       }
       if (score > bestScore){ bestScore = score; best = id; }
     }
+    let t;
     if (best != null){
-      const t = tracks.get(best);
+      t = tracks.get(best);
       t.box = d; t.cx = dcx; t.cy = dcy; t.cls = d.cls; t.lastSeen = now;
-      t.hist.push({ t:now, cx:dcx, cy:dcy });
+      t.hist.push(snap);
       unmatched.delete(best);
     } else {
       const id = nextId++;
-      tracks.set(id, { id, box:d, cx:dcx, cy:dcy, cls:d.cls, hist:[{ t:now, cx:dcx, cy:dcy }], speed:0, maxSpeed:0, born:now, lastSeen:now });
+      t = { id, box:d, cx:dcx, cy:dcy, cls:d.cls, hist:[snap], hs:[], speed:NaN, maxSpeed:0, far:false, born:now, lastSeen:now };
+      tracks.set(id, t);
     }
+    if (fullHeight) t.hs.push({ t:now, h:d.h });
   }
   for (const id of unmatched) if (now - tracks.get(id).lastSeen > 500) tracks.delete(id);
 
   for (const t of tracks.values()){
     t.hist = t.hist.filter(h => now - h.t <= 400);
-    if (t.hist.length >= 2){
-      const a = t.hist[0], b = t.hist[t.hist.length - 1], secs = (b.t - a.t) / 1000;
-      if (secs > 0.05){
-        const px = Math.hypot(b.cx - a.cx, b.cy - a.cy) / secs;     // pixels per second
-        const raw = cal ? px / pxPerMeter() : px;                   // m/s or px/s
-        t.speed = t.speed ? t.speed * 0.6 + raw * 0.4 : raw;
-        // Skip a brand-new track's first readings, which are noisy and would fake a top speed.
-        if (cal && now - t.born > 300 && t.hist.length >= 3 && t.speed > t.maxSpeed) t.maxSpeed = t.speed;
-      }
+    t.hs = t.hs.filter(h => now - h.t <= 1000);
+
+    let scale;                                   // pixels per meter at this object's distance
+    if (scaleMode === "manual"){ scale = cal ? pxPerMeter() : 1; t.far = false; }
+    else {
+      const ref = REF_H[t.cls], h = median(t.hs.map(x => x.h));
+      t.far = !!ref && h > 0 && h < MIN_H;
+      scale = ref && h >= MIN_H ? h / ref : 0;
     }
+    if (!scale || t.hist.length < 2) continue;
+
+    const a = t.hist[0], b = t.hist[t.hist.length - 1], secs = (b.t - a.t) / 1000, px = moved(a, b);
+    if (secs <= 0.05 || !Number.isFinite(px)) continue;
+    const raw = px / secs / scale;               // m/s, or px/s with no scale
+    t.speed = Number.isFinite(t.speed) ? t.speed * 0.6 + raw * 0.4 : raw;
+    // Skip a brand-new track's first readings, which are noisy and would fake a top speed.
+    if (metric() && now - t.born > 300 && t.hist.length >= 3 && t.speed > t.maxSpeed) t.maxSpeed = t.speed;
   }
 }
 
@@ -240,7 +281,7 @@ function loop(){
     dets.push({ x:b.originX, y:b.originY, w:b.width, h:b.height, cls:name });
   }
   now0 = now;
-  updateTracks(dets, now);
+  updateTracks(dets, now, canvas.width, canvas.height);
   draw();
   renderRows();
 }
@@ -257,7 +298,7 @@ function draw(){
     const col = COLORS[t.cls] || COLORS.default, b = t.box;
     ctx.strokeStyle = col;
     ctx.strokeRect(b.x, b.y, b.w, b.h);
-    const label = `${t.cls} · ${speedText(t.speed)}`;
+    const label = `${t.cls} · ${trackText(t)}`;
     const w = ctx.measureText(label).width + pad * 2;
     const x = Math.max(0, Math.min(b.x, canvas.width - w)), y = Math.max(0, b.y - h);
     ctx.fillStyle = col;
@@ -279,19 +320,35 @@ function drawCal(){
 /* ---------- side table ---------- */
 const esc = s => String(s).replace(/[&<>]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;" }[c]));
 function renderRows(){
-  const live = [...tracks.values()].filter(t => now0 - t.lastSeen < 300 && speedText(t.speed) !== "still").sort((a,b) => b.speed - a.speed);
+  const live = [...tracks.values()]
+    .filter(t => now0 - t.lastSeen < 300 && !t.far && Number.isFinite(t.speed) && speedText(t.speed) !== "still")
+    .sort((a,b) => b.speed - a.speed);
   const tb = $("rows");
   if (!live.length){ tb.innerHTML = `<tr><td colspan="3" class="empty">Nothing moving yet.</td></tr>`; return; }
   tb.innerHTML = live.slice(0, 12).map(t => `<tr>
     <td><span class="dot" style="background:${COLORS[t.cls] || COLORS.default}"></span>${esc(t.cls)} #${t.id}</td>
     <td class="spd">${esc(speedText(t.speed))}</td>
-    <td class="max">${cal ? esc(speedText(t.maxSpeed)) : "—"}</td></tr>`).join("");
+    <td class="max">${metric() && t.maxSpeed > 0 ? esc(speedText(t.maxSpeed)) : "—"}</td></tr>`).join("");
 }
 function renderCalState(){
   const el = $("calState");
-  if (cal){ el.className = "cal-state set"; el.textContent = `Calibrated: ${cal.pixelDist.toFixed(0)} px = ${cal.meters.toFixed(2)} m. Tap "Set scale" to redo.`; }
+  $("mAuto").setAttribute("aria-pressed", scaleMode === "auto");
+  $("mManual").setAttribute("aria-pressed", scaleMode === "manual");
+  if (scaleMode === "auto"){ el.className = "cal-state set"; el.textContent = "Auto scale is on. Each object is sized by its height (people about 1.7 m, cars about 1.55 m), so there's nothing to set up."; }
+  else if (cal){ el.className = "cal-state set"; el.textContent = `My scale: ${cal.pixelDist.toFixed(0)} px = ${cal.meters.toFixed(2)} m. Tap "Set scale" to redo.`; }
   else { el.className = "cal-state none"; el.textContent = "Not calibrated. Speeds show in pixels/second until you set the scale."; }
 }
+
+/* ---------- scale mode ---------- */
+function setScaleMode(m){
+  scaleMode = m;
+  try{ localStorage.setItem(MODE_KEY, m); }catch{}
+  tracks.clear();                              // speeds in the old mode used different units
+  renderCalState(); renderRows();
+  if (m === "manual" && !cal) startCal();
+}
+$("mAuto").onclick = () => { if (calMode) endCal(); setScaleMode("auto"); };
+$("mManual").onclick = () => setScaleMode("manual");
 
 /* ---------- calibration flow ---------- */
 function tapToCanvas(e){
@@ -301,13 +358,14 @@ function tapToCanvas(e){
   const x = (e.clientX - r.left - offX) / scale, y = (e.clientY - r.top - offY) / scale;
   return { x:Math.max(0, Math.min(canvas.width, x)), y:Math.max(0, Math.min(canvas.height, y)) };
 }
-$("calBtn").onclick = () => {
+$("calBtn").onclick = () => startCal();
+function startCal(){
   calMode = true; calPts = [];
   $("calBox").classList.add("show");
   $("calHelp").hidden = false; $("calHelp").textContent = "Tap the first point.";
   ["calDist","calUnit","calSave"].forEach(i => $(i).disabled = true);
   $("calMsg").textContent = "Tap two points a known distance apart (fewest moving objects, flat ground).";
-};
+}
 canvas.addEventListener("click", e => {
   if (!calMode || calPts.length >= 2) return;
   calPts.push(tapToCanvas(e));
@@ -325,10 +383,9 @@ $("calSave").onclick = () => {
   const pixelDist = Math.hypot(calPts[1].x - calPts[0].x, calPts[1].y - calPts[0].y);
   if (pixelDist < 5){ toast("Those points are too close together."); return; }
   saveCal({ pixelDist, meters });
-  for (const t of tracks.values()) t.maxSpeed = 0;
-  endCal(); toast("Scale saved.");
+  endCal(); setScaleMode("manual"); toast("Scale saved. Switched to My scale.");
 };
-$("calCancel").onclick = () => { endCal(); };
+$("calCancel").onclick = () => { endCal(); if (scaleMode === "manual" && !cal) setScaleMode("auto"); };
 function endCal(){ calMode = false; calPts = []; $("calBox").classList.remove("show"); $("calHelp").hidden = true; $("calDist").value = ""; draw(); }
 
 /* ---------- controls ---------- */
@@ -346,6 +403,7 @@ async function openCamera(pick){
   const stream = await navigator.mediaDevices.getUserMedia({ video:{ ...pick, width:{ ideal:960 }, height:{ ideal:720 } }, audio:false });
   video.srcObject?.getTracks().forEach(t => t.stop());
   video.srcObject = stream; await video.play();
+  canvas.width = video.videoWidth; canvas.height = video.videoHeight;
   lastVideoTime = -1;
   return stream.getVideoTracks()[0].getSettings().deviceId;
 }
@@ -356,7 +414,7 @@ $("flipBtn").onclick = async () => {
     const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
     const next = cams[(cams.findIndex(c => c.deviceId === current) + 1) % cams.length];
     await openCamera({ deviceId:{ exact:next.deviceId } });
-    toast("Switched camera. Re-calibrate if the view changed.");
+    toast(scaleMode === "manual" ? "Switched camera. Redo your scale if the view changed." : "Switched camera.");
   }catch{ toast("Couldn't switch cameras"); }
   finally{ btn.disabled = false; }
 };
@@ -389,7 +447,7 @@ async function boot(){
   }
   $("msg").remove();
   $("tag").textContent = "Live";
-  status.textContent = "Ready. Point it at the road and set the scale.";
+  status.textContent = "Ready. Point it at the road or sidewalk.";
   loop();
 }
 boot();
