@@ -39,6 +39,7 @@ main{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:20px;
 
 .cam{position:relative;background:#000;border-radius:var(--radius);overflow:hidden;aspect-ratio:4/3}
 .cam video,.cam canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+.cam.back video,.cam.back canvas{transform:none}
 .cam .tag{position:absolute;left:10px;top:10px;font-size:13px;background:rgba(0,0,0,.6);color:#fff;padding:3px 8px;border-radius:4px}
 .cam .tag.rec{background:var(--accent)}
 .cam .msg{position:absolute;inset:0;display:grid;place-items:center;color:#ddd;text-align:center;padding:24px;font-size:15px}
@@ -122,6 +123,7 @@ form.add input{flex:1;min-height:44px;padding:0 12px;border:1px solid var(--line
     </div>
     <div class="controls">
       <button id="hold" disabled>Hold to mouth</button>
+      <button class="btn" id="flipBtn" type="button" hidden>Flip camera</button>
       <label class="toggle"><input type="checkbox" id="auto"> Auto-detect</label>
     </div>
     <p class="hint" id="holdHint">Hold the button (or Space) while you silently mouth the word, then let go. Keep your face centered and well lit.</p>
@@ -652,6 +654,39 @@ $("resetBtn").onclick = () => {
   resetArmed = false; $("resetBtn").textContent = "Delete all";
 };
 
+/* ---------- camera ---------- */
+let facing = "user";
+async function openCamera(pick){
+  const stream = await navigator.mediaDevices.getUserMedia({ video:{ ...pick, width:{ideal:640}, height:{ideal:480} }, audio:false });
+  video.srcObject?.getTracks().forEach(t => t.stop());
+  video.srcObject = stream; await video.play();
+  const set = stream.getVideoTracks()[0].getSettings();
+  // Only mirror a front camera, so a back camera shows the scene the right way round.
+  facing = set.facingMode || pick.facingMode || "user";
+  document.querySelector(".cam").classList.toggle("back", facing === "environment");
+  lastVideoTime = -1; smooth = null;
+  return set.deviceId;
+}
+
+$("flipBtn").onclick = async () => {
+  const btn = $("flipBtn"); btn.disabled = true;
+  if (recording) stopCapture();
+  const current = video.srcObject?.getVideoTracks()[0]?.getSettings().deviceId;
+  try{
+    // Phones: swap front and back. Computers with several webcams: move to the next one.
+    const want = facing === "user" ? "environment" : "user";
+    const id = await openCamera({ facingMode:{ exact:want } }).catch(() => null);
+    if (!id || id === current){
+      const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
+      const next = cams[(cams.findIndex(c => c.deviceId === current) + 1) % cams.length];
+      await openCamera({ deviceId:{ exact:next.deviceId } });
+    }
+    toast(facing === "environment" ? "Using back camera" : "Switched camera");
+  }catch{
+    toast("Couldn't switch cameras");
+  }finally{ btn.disabled = false; }
+};
+
 /* ---------- boot ---------- */
 async function boot(){
   renderPhrases();
@@ -662,8 +697,9 @@ async function boot(){
     return;
   }
   try{
-    const stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:"user", width:{ideal:640}, height:{ideal:480} }, audio:false });
-    video.srcObject = stream; await video.play();
+    await openCamera({ facingMode:"user" });
+    const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
+    $("flipBtn").hidden = cams.length < 2;
     $("camMsg").textContent = "Loading face model…";
   }catch(err){
     status.textContent = "Camera blocked"; status.classList.add("err");
