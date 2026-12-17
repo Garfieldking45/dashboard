@@ -124,6 +124,10 @@ form.add input{flex:1;min-height:44px;padding:0 12px;border:1px solid var(--line
       <input id="newPhrase" placeholder="Add a word or phrase" maxlength="60" autocomplete="off" aria-label="New word or phrase">
       <button class="btn primary" type="submit">Add</button>
     </form>
+    <div class="row" style="margin:0 0 14px">
+      <button class="btn" id="starterBtn" type="button">Add starter words</button>
+      <label class="toggle"><input type="checkbox" id="advance" checked> Jump to next word after 5 samples</label>
+    </div>
     <ul id="phrases"></ul>
 
     <details class="data">
@@ -163,6 +167,7 @@ const STORE_KEY = "lipread.v1";
 const MIN_FRAMES = 6;
 const MAX_LEN = 40;          // sequences are resampled to at most this many frames
 const UNSURE_BELOW = 0.45;   // top match probability below this shows "Not sure"
+const TARGET = 5;            // samples per word before auto-advancing
 
 // Landmark indices (MediaPipe face mesh)
 const OUTER = [61,185,40,39,37,0,267,269,270,409,291,375,321,405,314,17,84,181,91,146];
@@ -283,9 +288,19 @@ function addSample(seq){
   const p = db.phrases.find(x => x.id === selectedId);
   if (!p) return;
   p.samples.push(seq.map(fr => fr.map(v => Math.round(v*1000)/1000)));
+  let msg = `Saved sample ${p.samples.length} for "${p.text}"`;
+  if ($("advance").checked && p.samples.length >= TARGET){
+    const next = db.phrases.filter(x => x.samples.length < TARGET).sort((a,b)=>a.samples.length-b.samples.length)[0];
+    if (next){ selectedId = next.id; msg += `. Next: "${next.text}"`; }
+    else msg += ". Every word has 5 samples. Try the Read tab!";
+  }
   save(); renderPhrases();
-  toast(`Saved sample ${p.samples.length} for "${p.text}"`);
+  toast(msg);
 }
+
+const STARTER = ["yes","no","hello","goodbye","thank you","please","sorry","okay","help","stop",
+  "wait","what","I love you","good morning","good night","how are you","I'm hungry","I'm tired",
+  "water","bathroom","let's go","come here","maybe","call me","see you later"];
 
 /* ---------- main loop ---------- */
 function loop(){
@@ -361,6 +376,7 @@ function renderPhrases(){
       ${p.samples.length?`<button class="del undo-s" aria-label="Remove last sample of ${esc(p.text)}" title="Remove last sample">↶</button>`:""}
       <button class="del rm" aria-label="Delete ${esc(p.text)}" title="Delete word">×</button>
     </li>`).join("");
+  ul.querySelector("li.sel")?.scrollIntoView({ block:"nearest" });
   updateReadHint();
 }
 
@@ -422,6 +438,16 @@ $("addForm").onsubmit = e => {
   db.phrases.push({ id, text:t, samples:[] });
   selectedId = id; $("newPhrase").value = "";
   save(); renderPhrases();
+};
+
+$("starterBtn").onclick = () => {
+  const have = new Set(db.phrases.map(p => p.text.toLowerCase()));
+  const add = STARTER.filter(t => !have.has(t.toLowerCase()));
+  if (!add.length){ toast("Starter words are already in your list."); return; }
+  add.forEach((text,i) => db.phrases.push({ id: Date.now().toString(36)+i, text, samples:[] }));
+  if (!selectedId) selectedId = db.phrases.find(p => p.samples.length < TARGET)?.id ?? null;
+  save(); renderPhrases();
+  toast(`Added ${add.length} words. Hold the button to record "${db.phrases.find(p=>p.id===selectedId)?.text}".`);
 };
 
 $("phrases").onclick = e => {
