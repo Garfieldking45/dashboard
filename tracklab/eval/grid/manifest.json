@@ -1,0 +1,83 @@
+{
+ "name": "GRID corpus samples",
+ "license": "CC BY 4.0",
+ "clips": [
+  {
+   "video": "bbaf2n.mp4",
+   "transcript": "bin blue at f two now",
+   "condition": "GRID studio, frontal",
+   "speaker": "unknown GRID talker",
+   "frames": 75
+  },
+  {
+   "video": "brbk7n.mp4",
+   "transcript": "bin red by k seven now",
+   "condition": "GRID studio, frontal",
+   "speaker": "unknown GRID talker",
+   "frames": 75
+  },
+  {
+   "video": "lbax4n.mp4",
+   "transcript": "lay blue at x four now",
+   "condition": "GRID studio, frontal",
+   "speaker": "unknown GRID talker",
+   "frames": 75
+  },
+  {
+   "video": "lbbc2a.mp4",
+   "transcript": "lay blue by c two again",
+   "condition": "GRID studio, frontal",
+   "speaker": "unknown GRID talker",
+   "frames": 75
+  },
+  {
+   "video": "lrwp9a.mp4",
+   "transcript": "lay red with p nine again",
+   "condition": "GRID studio, frontal",
+   "speaker": "unknown GRID talker",
+   "frames": 75
+  },
+  {
+   "video": "lwbsza.mp4",
+   "transcript": "lay white by s zero again",
+   "condition": "GRID studio, frontal",
+   "speaker": "unknown GRID talker",
+   "frames": 75
+  },
+  {
+   "video": "pwij3p.mp4",
+   "transcript": "place white in j three please",
+   "condition": "GRID studio, frontal",
+   "speaker": "unknown GRID talker",
+   "frames": 75
+  },
+  {
+   "video": "sbia1a.mp4",
+   "transcript": "set blue in a one again",
+   "condition": "GRID studio, frontal",
+   "speaker": "unknown GRID talker",
+   "frames": 75
+  },
+  {
+   "video": "sbwe5n.mp4",
+   "transcript": "set blue with e five now",
+   "condition": "GRID studio, frontal",
+   "speaker": "unknown GRID talker",
+   "frames": 75
+  },
+  {
+   "video": "swiz3n.mp4",
+   "transcript": "set white in z three now",
+   "condition": "GRID studio, frontal",
+   "speaker": "unknown GRID talker",
+   "frames": 75
+  },
+  {
+   "video": "swwp2s.mp4",
+   "transcript": "set white with p two soon",
+   "condition": "GRID studio, frontal",
+   "speaker": "s2",
+   "frames": 75
+  }
+ ]
+}

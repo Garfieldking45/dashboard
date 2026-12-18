@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lip Reader evaluation · Tracklab</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../css/app.css">
+<style>
+  main{max-width:1100px;margin:0 auto;padding:20px;display:grid;gap:16px}
+  .step h2{margin-bottom:8px}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:start;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:500}
+  td.num,th.num{text-align:end;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .scroll{overflow-x:auto}
+  .mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
+  progress{width:100%;height:10px}
+  .dim{color:var(--muted)}
+</style>
+</head>
+<body>
+<header class="top"><a class="brand" href="../">Tracklab</a><a class="back" href="../#lipread">← Lip Reader</a><span id="status"></span></header>
+<main>
+  <section class="panel step">
+    <h2>Lip Reader evaluation</h2>
+    <p class="sub">Runs Lip Reader 2.0 and the Classic reader on the same clips, in this browser, and scores both against the reference transcripts with word and character error rates. Clips stay on this device.</p>
+    <p class="note">WER = (substitutions + deletions + insertions) ÷ reference words, summed over all clips. CER is the same over characters (spaces included). Text is lowercased and punctuation removed before scoring.</p>
+  </section>
+
+  <section class="panel step">
+    <h2>1. Model</h2>
+    <div id="model"><p class="sub">Checking for a saved copy…</p></div>
+  </section>
+
+  <section class="panel step">
+    <h2>2. Clips</h2>
+    <div class="row">
+      <button class="btn" id="useGrid" type="button">Use the 11 GRID sample clips</button>
+      <label class="btn">Pick my clips<input type="file" id="pickClips" accept="video/*,.json" multiple hidden></label>
+      <label class="btn">Classic training file (optional)<input type="file" id="pickTrain" accept=".json" hidden></label>
+    </div>
+    <p class="note">Your clips: pick the videos and their <span class="mono">.json</span> transcript files together, as saved by "Record test clip" in the Lip Reader. A Classic training file adds Classic's trained mode; only use one made from different recordings than these clips.</p>
+    <p class="sub" id="clipInfo" style="margin-top:10px">No clips chosen.</p>
+  </section>
+
+  <section class="panel step">
+    <h2>3. Run</h2>
+    <div class="row"><button class="btn primary" id="run" type="button" disabled>Run evaluation</button><button class="btn" id="dl" type="button" disabled>Download report (JSON)</button></div>
+    <p class="sub" id="progText" style="margin-top:10px"></p>
+    <progress id="prog" value="0" max="1" hidden></progress>
+  </section>
+
+  <section class="panel step" id="results" hidden>
+    <h2>Results</h2>
+    <div id="summary" class="scroll"></div>
+    <h3>By condition</h3>
+    <div id="byCond" class="scroll"></div>
+    <h3>Each clip</h3>
+    <div id="perClip" class="scroll"></div>
+    <p class="note" id="envNote"></p>
+  </section>
+</main>
+<video id="vid" muted playsinline preload="auto" hidden></video>
+<script type="module" src="./eval.js"></script>
+</body>
+</html>
