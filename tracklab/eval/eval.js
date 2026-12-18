@@ -139,7 +139,7 @@ $("run").onclick = async () => {
       if (r.error){ row.error = r.error; row.vsr = row.classic = ""; }
       else {
         const v = await engine.recognize(r.patches, r.n, { final:true });
-        row.vsr = normalizeText(v?.text); row.encMs = v?.encMs; row.decMs = v?.decMs; row.inferMs = (v?.encMs || 0) + (v?.decMs || 0);
+        row.vsr = normalizeText(v?.text); row.vsrCheck = v ? { disagreement:v.disagreement, flag:v.notSpeech ? "no clear words" : v.unsure ? "unsure" : "" } : null; row.encMs = v?.encMs; row.decMs = v?.decMs; row.inferMs = (v?.encMs || 0) + (v?.decMs || 0);
         row.classic = normalizeText(classicRead(r.feats));
       }
       row.vsrWer = wer(row.reference, row.vsr); row.vsrCer = cer(row.reference, row.vsr);
@@ -199,7 +199,7 @@ function render(r){
   $("byCond").innerHTML = `<table><thead><tr><th>Condition</th><th class="num">Clips</th><th class="num">2.0 WER</th><th class="num">Classic WER</th><th class="num">2.0 CER</th></tr></thead><tbody>${
     Object.entries(r.byCondition).map(([c, s]) => `<tr><td>${esc(c)}</td><td class="num">${s.clips}</td><td class="num">${P(s.vsr.wer.rate)}</td><td class="num">${P(s.classic.wer.rate)}</td><td class="num">${P(s.vsr.cer.rate)}</td></tr>`).join("")}</tbody></table>`;
   $("perClip").innerHTML = `<table><thead><tr><th>Clip</th><th>Reference</th><th>Lip Reader 2.0</th><th class="num">WER</th><th>Classic</th><th class="num">WER</th><th class="num">Read</th></tr></thead><tbody>${
-    r.clips.map(c => `<tr><td class="mono">${esc(c.clip)}</td><td>${esc(c.reference)}</td><td>${c.error ? `<span class="dim">${esc(c.error)}</span>` : esc(c.vsr) || '<span class="dim">(nothing)</span>'}</td><td class="num">${P(c.vsrWer.rate)}</td><td>${esc(c.classic) || '<span class="dim">(nothing)</span>'}</td><td class="num">${P(c.classicWer.rate)}</td><td class="num">${ms(c.inferMs)}</td></tr>`).join("")}</tbody></table>`;
+    r.clips.map(c => `<tr><td class="mono">${esc(c.clip)}</td><td>${esc(c.reference)}</td><td>${c.error ? `<span class="dim">${esc(c.error)}</span>` : (esc(c.vsr) || '<span class="dim">(nothing)</span>') + (c.vsrCheck?.flag ? ` <span class="flag" title="The app would show this line as ${esc(c.vsrCheck.flag)}; it is still scored as read">${esc(c.vsrCheck.flag)}</span>` : "")}</td><td class="num">${P(c.vsrWer.rate)}</td><td>${esc(c.classic) || '<span class="dim">(nothing)</span>'}</td><td class="num">${P(c.classicWer.rate)}</td><td class="num">${ms(c.inferMs)}</td></tr>`).join("")}</tbody></table>`;
   $("envNote").textContent = `Model loaded in ${ms(r.model.loadMs)} on ${r.model.ep === "webgpu" ? "WebGPU" : `WebAssembly (${r.model.threads} thread${r.model.threads === 1 ? "" : "s"})`}; ${r.environment.hardwareConcurrency} CPU threads reported. Decoding: ${r.model.decoding}.`;
 }
 $("dl").onclick = () => {

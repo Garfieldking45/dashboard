@@ -123,8 +123,8 @@ export default function lipread(app){
     const tx = $p("#tx");
     const html = lines.map(l => {
       if (l.error) return `<div class="ln err">Couldn't read that part: ${esc(l.error)}</div>`;
-      if (l.empty) return `<div class="ln dim">(no words read)</div>`;
-      return `<div class="ln">${esc(sentence(l.text))}${l.poorView ? ` <span class="flag">poor view</span>` : ""}</div>`;
+      if (l.empty) return `<div class="ln dim" title="The model's two readings disagreed, so this probably wasn't clear speech">(no clear words read)</div>`;
+      return `<div class="ln">${esc(sentence(l.text))}${l.unsure ? ` <span class="flag" title="The model's two readings partly disagree">unsure</span>` : ""}${l.poorView ? ` <span class="flag">poor view</span>` : ""}</div>`;
     }).join("") + (reader.partial ? `<div class="ln partial">${esc(sentence(reader.partial))}…</div>` : reader.speaking ? `<div class="ln partial">…</div>` : "");
     const shown = html || `<span class="dim">${engine?.ready ? "Press Start reading, then mouth a sentence." : "Load the model to start."}</span>`;
     if (tx.innerHTML !== shown){ tx.innerHTML = shown; tx.scrollTop = tx.scrollHeight; }
@@ -167,7 +167,7 @@ export default function lipread(app){
           <dt>Name</dt><dd><a href="${MODEL_INFO.source}" target="_blank" rel="noopener">${esc(MODEL_INFO.name)}</a><br><span class="dim">${esc(MODEL_INFO.paper)}</span></dd>
           <dt>Runtime</dt><dd>ONNX Runtime Web ${esc(i.ortVersion)} · ${i.ep === "webgpu" ? "WebGPU (some steps may run on the CPU)" : "WebAssembly"}${threadsNote}</dd>
           <dt>Files</dt><dd>encoder ${mb(i.sizes.encoder)}, decoder ${mb(i.sizes.decoder)}, from ${esc(i.from)}, loaded in ${(i.loadMs / 1000).toFixed(1)} s. ${esc(MODEL_INFO.detail)}</dd>
-          <dt>Text</dt><dd>The model's own reading. No language model rewrites it, and no confidence is shown because its scores aren't calibrated probabilities.</dd>
+          <dt>Text</dt><dd>The model's own reading; no language model rewrites it. The model also checks itself: when its two readings (letter-by-letter and whole-sentence) clearly disagree, the line is shown as "no clear words" instead of a guess, and partly disagreeing lines are marked unsure. No percentage is shown because its scores aren't calibrated probabilities.</dd>
           <dt>License</dt><dd>${esc(MODEL_INFO.license)}</dd>
         </dl>
         <div class="row"><label class="btn">Load other files<input type="file" id="pick" accept=".onnx" multiple hidden></label><button class="btn" id="forget" type="button">Forget saved model</button></div>`;
@@ -258,7 +258,7 @@ export default function lipread(app){
     $c("#recForm").onsubmit = e => { e.preventDefault(); saveRec(); };
     $c("#recDiscard").onclick = discardRec;
     $p("#copyBtn").onclick = async () => {
-      const text = reader.lines.filter(l => l.text).map(l => sentence(l.text)).join("\n");
+      const text = reader.lines.filter(l => l.text && !l.empty).map(l => sentence(l.text)).join("\n");
       if (!text){ toast("Nothing to copy yet."); return; }
       try{ await navigator.clipboard.writeText(text); toast("Copied."); }catch{ toast("Copy was blocked by the browser."); }
     };

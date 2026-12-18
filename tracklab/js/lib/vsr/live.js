@@ -70,9 +70,10 @@ export function createLiveReader({ app, engine, onUpdate = () => {}, onResult = 
       const secs = n / 25, ms = r.encMs + r.decMs;
       stats.last = { ms, rtf:ms / 1000 / secs, frames:n, ep:engine.info?.ep };
       if (final){
-        const line = { text:r.text, frames:n, ms, rtf:ms / 1000 / secs, poorView:u.poor > n * 0.5, empty:!r.text };
+        const line = { text:r.text, frames:n, ms, rtf:ms / 1000 / secs, poorView:u.poor > n * 0.5, empty:!r.text || r.notSpeech,
+          unsure:r.unsure && !r.notSpeech, disagreement:r.disagreement };
         lines.push(line); partial = ""; onResult(line);
-      } else if (cur === u) partial = r.text;
+      } else if (cur === u) partial = r.notSpeech ? "" : r.text;
       onUpdate();
     }catch(e){
       lines.push({ text:"", error:String(e.message || e), frames:n }); onUpdate();

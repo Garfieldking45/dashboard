@@ -107,3 +107,12 @@ test("detokenize joins word pieces and drops markers", () => {
   const chars = ["<blank>", "<unk>", "<space>", "H", "I", "<eos>"];
   assert.equal(detokenize([5, 3, 4, 2, 3, 4, 5], chars, 5), "HI HI", "character model spaces");
 });
+
+test("ctcGreedy merges repeats, drops blanks and reads <space>", async () => {
+  const { ctcGreedy } = await import("../js/lib/vsr/runner.js");
+  const tokens = ["<blank>", "<unk>", "A", "B", "<space>", "<eos>"], V = tokens.length;
+  const path = [2, 2, 0, 2, 4, 3, 3, 0, 0];
+  const ctc = new Float32Array(path.length * V).fill(-9);
+  path.forEach((k, t) => { ctc[t * V + k] = -0.1; });
+  assert.equal(ctcGreedy(ctc, path.length, V, tokens), "AA B");
+});

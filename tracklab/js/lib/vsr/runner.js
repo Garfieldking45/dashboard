@@ -2,6 +2,27 @@
 // then beam search with a cached decoder step. Shared by the worker, the parity tools and tests, so they
 // all exercise the same code. `ort` is the ONNX Runtime module (web or node build).
 import { beamSearch, detokenize } from "./decode.js";
+import { cer } from "./wer.js";
+
+// The attention decoder can write fluent sentences even when there's no speech (it knows how English
+// goes); the CTC branch has to line characters up with frames and outputs almost nothing then. So the
+// character disagreement between CTC's greedy reading and the beam result flags made-up text.
+// Measured (tools/vsr, 2026-12-18): real mouths (11 GRID clips) 0-42%, no speech (noise, flat gray, a
+// frozen face, shuffled frames) 78-96%. Small samples: the thresholds sit between those ranges.
+export const UNSURE_ABOVE = 0.4, NOT_SPEECH_ABOVE = 0.6;
+
+/** CTC greedy reading: best token per frame, repeats merged, blanks dropped. */
+export function ctcGreedy(ctc, T, V, tokens){
+  const out = [];
+  let prev = -1;
+  for (let t = 0; t < T; t++){
+    let b = 0;
+    for (let k = 1; k < V; k++) if (ctc[t * V + k] > ctc[t * V + b]) b = k;
+    if (b !== prev && b !== 0) out.push(b);
+    prev = b;
+  }
+  return detokenize(out, tokens, V - 1);
+}
 
 const F32 = async t => { const d = await t.getData(); t.dispose?.(); return d; };
 
@@ -56,9 +77,10 @@ export function createRunner(ort, enc, dec, info){
       };
       const hyps = await beamSearch({ ctc, T, odim, decodeStep, decState:new Float32Array(0), beam, shouldStop, maxlen:Math.min(T, maxTokens - 1) });
       if (!hyps.length) return null;
-      const best = hyps[0];
-      return { text:detokenize(best.yseq, tokens, eos), yseq:best.yseq, score:best.score, tokens:best.yseq.length - 2, frames:n,
-        encMs:t1 - t0, decMs:performance.now() - t1, steps };
+      const best = hyps[0], text = detokenize(best.yseq, tokens, eos), ctcText = ctcGreedy(ctc, T, odim, tokens);
+      const disagreement = text ? cer(text, ctcText).rate : 0;
+      return { text, ctcText, disagreement, unsure:disagreement > UNSURE_ABOVE, notSpeech:!text || disagreement > NOT_SPEECH_ABOVE,
+        yseq:best.yseq, score:best.score, tokens:best.yseq.length - 2, frames:n, encMs:t1 - t0, decMs:performance.now() - t1, steps };
     },
   };
 }
