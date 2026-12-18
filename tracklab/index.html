@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tracklab</title>
+<meta name="description" content="Camera and phone-sensor tools that run in your browser: lip reading, speed, phone check, counters, rep counting, a speedometer and more.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="top">
+  <a href="#" class="brand">Tracklab</a>
+  <a href="#" class="back" id="back" hidden>All modes</a>
+  <h1 id="modeTitle"></h1>
+  <span id="status" role="status"></span>
+</header>
+
+<main id="home">
+  <p class="lede">Camera and phone-sensor tools that run right in your browser. Everything is processed on this device; no video or audio leaves it.</p>
+  <div id="modeList" class="modelist"></div>
+</main>
+
+<main id="modeView" class="modeview" hidden>
+  <section class="stagecol" id="stageCol">
+    <div class="cam mirror" id="cam">
+      <video id="video" playsinline muted></video>
+      <canvas id="overlay"></canvas>
+      <span class="tag" id="tag" hidden></span>
+      <div class="msg" id="camMsg" hidden></div>
+    </div>
+    <div class="camctl" id="camCtl">
+      <button class="btn" id="flipBtn" type="button" hidden>Flip camera</button>
+    </div>
+    <div id="controls" class="controls"></div>
+  </section>
+  <section class="panel" id="panel"></section>
+</main>
+
+<div id="toast" role="status"></div>
+
+<script>
+setTimeout(() => {
+  if (window.tlBooted) return;
+  const s = document.getElementById("status");
+  s.textContent = "The app didn't load. Check your connection and reload."; s.classList.add("err");
+}, 20000);
+</script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
