@@ -7,7 +7,7 @@ window.tlBooted = true;
 const $ = id => document.getElementById(id);
 
 export const MODES = [
-  { id:"lipread",     group:"Face",              title:"Lipread",               blurb:"Mouth words silently and it reads them." },
+  { id:"lipread",     group:"Face",              title:"Lip Reader",            blurb:"Mouth sentences silently and a lip-reading model reads them." },
   { id:"focus",       group:"Face",              title:"Focus tracker",         blurb:"Scores a study session: sleepy eyes, looking away, phone pickups." },
   { id:"facegames",   group:"Face",              title:"Face games",            blurb:"Staring contest and a don't-laugh challenge, solo or with a friend." },
   { id:"speed",       group:"People and things", title:"Speed",                 blurb:"How fast cars and people are going, several at once." },
