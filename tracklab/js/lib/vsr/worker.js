@@ -1,20 +1,19 @@
 // Lip Reader 2.0 inference worker: runs the VSR model with ONNX Runtime Web off the main thread.
-// Messages in:  { type:"load", encoder:ArrayBuffer, decoder:ArrayBuffer, tokens:string[], prefer:"auto"|"wasm" }
+// Messages in:  { type:"load", encoder:ArrayBuffer, decoder:ArrayBuffer, tokenLists:string[][], prefer:"auto"|"wasm" }
 //               { type:"recognize", id, patches:Uint8Array (n x 96 x 96), n, final:boolean, beam }
-//               { type:"reset" }
-// Messages out: { type:"loaded", ep, threads, ms, ortVersion } | { type:"result", id, final, text, ... }
-//               { type:"error", id?, stage, message }
-import { beamSearch, detokenize } from "./decode.js";
+//               { type:"reset" } | { type:"dispose" }
+// Messages out: { type:"loaded", ep, threads, ms, ortVersion, odim } | { type:"result", id, final, text, ... }
+//               { type:"skipped", id } | { type:"error", id?, stage, message }
+import { probeModel, createRunner } from "./runner.js";
 import { toInput, CROP, INPUT } from "./prep.js";
 
 const ORT_VERSION = "1.31.1";
-// Limits baked into the exported model's positional tables (tools/vsr/export_onnx.py defaults).
-export const MAX_FRAMES = 1500, MAX_TOKENS = 400;
 const ORT_BASE = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VERSION}/dist/`;
-let ort = null, enc = null, dec = null, tokens = null, ep = "", odim = 0;
-let busy = false, pendingPartial = null;
+// Limits baked into the exported model's positional tables (tools/vsr/export_onnx.py defaults).
+const MAX_FRAMES = 1500, MAX_TOKENS = 1500;
+let ort = null, enc = null, dec = null, runner = null, ep = "";
+let busy = false, pendingPartial = null, latestPartialId = -1, generation = 0;
 const finals = [];
-let latestPartialId = -1, generation = 0;
 
 // The WebGPU build of ONNX Runtime needs a 7 MB (compressed) WebAssembly file, the CPU-only build 4 MB,
 // so the WebGPU build is only downloaded when this device actually has a WebGPU adapter.
@@ -29,24 +28,23 @@ async function load(msg){
   ort.env.wasm.wasmPaths = ORT_BASE;
   // Threads need a cross-origin isolated page (SharedArrayBuffer); GitHub Pages isn't, so this is often 1.
   ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
-  const tries = gpu ? [["webgpu", "wasm"], ["wasm"]] : [["wasm"]];
   let lastErr;
-  for (const eps of tries){
+  for (const eps of gpu ? [["webgpu", "wasm"], ["wasm"]] : [["wasm"]]){
     try{
       await release();
       enc = await ort.InferenceSession.create(new Uint8Array(msg.encoder), { executionProviders:eps, graphOptimizationLevel:"all" });
       dec = await ort.InferenceSession.create(new Uint8Array(msg.decoder), { executionProviders:eps, graphOptimizationLevel:"all" });
+      const info = await probeModel(ort, enc, dec, msg.tokenLists);
+      runner = createRunner(ort, enc, dec, info);
       ep = eps[0];
-      break;
-    }catch(e){ lastErr = e; enc = dec = null; }
+      return { ep, threads:ort.env.wasm.numThreads, ms:performance.now() - t0, ortVersion:ORT_VERSION, odim:info.odim };
+    }catch(e){ lastErr = e; if (/aren't the Lip Reader|word list/.test(e?.message)) break; }   // wrong files: no point retrying on CPU
   }
-  if (!enc) throw lastErr || new Error("No runtime could load the model");
-  if (!enc.inputNames.includes("video") || !dec.inputNames.includes("ys")) throw new Error("These files aren't the Lip Reader encoder and decoder.");
-  tokens = msg.tokens; odim = tokens.length;
-  return { ep, threads:ort.env.wasm.numThreads, ms:performance.now() - t0, ortVersion:ORT_VERSION };
+  await release();
+  throw lastErr || new Error("No runtime could load the model");
 }
 
-async function release(){ try{ await enc?.release(); await dec?.release(); }catch{} enc = dec = null; }
+async function release(){ try{ await enc?.release(); await dec?.release(); }catch{} enc = dec = runner = null; }
 
 async function recognize(job){
   const { id, patches, n, final, beam = 10 } = job;
@@ -54,41 +52,23 @@ async function recognize(job){
   const gen = generation;
   const video = new Float32Array(n * INPUT * INPUT);
   for (let i = 0; i < n; i++) toInput(patches.subarray(i * CROP * CROP, (i + 1) * CROP * CROP), video.subarray(i * INPUT * INPUT, (i + 1) * INPUT * INPUT));
-  const t0 = performance.now();
-  const out = await enc.run({ video:new ort.Tensor("float32", video, [1, 1, n, INPUT, INPUT]) });
-  const encData = await out.enc.getData(), ctc = await out.ctc_logp.getData();
-  const T = out.enc.dims[1], D = out.enc.dims[2];
-  out.enc.dispose(); out.ctc_logp.dispose();
-  const t1 = performance.now();
-  let steps = 0;
-  const decodeStep = async yseqs => {
-    steps++;
-    const B = yseqs.length, L = yseqs[0].length;
-    const mem = new Float32Array(B * encData.length);
-    for (let b = 0; b < B; b++) mem.set(encData, b * encData.length);
-    const r = await dec.run({ ys:new ort.Tensor("int64", BigInt64Array.from(yseqs.flat(), BigInt), [B, L]), memory:new ort.Tensor("float32", mem, [B, T, D]) });
-    const logp = await r.logp.getData(); r.logp.dispose();
-    return logp;
-  };
   // A partial read is dropped as soon as a newer one or a final read is waiting.
   const shouldStop = () => gen !== generation || (!final && (latestPartialId !== id || finals.length > 0));
-  const hyps = await beamSearch({ ctc, T, odim, decodeStep, beam, shouldStop, maxlen:Math.min(T, MAX_TOKENS - 1) });
-  if (!hyps.length && shouldStop()) return null;
-  const best = hyps[0];
-  return { id, final, frames:n, text:best ? detokenize(best.yseq, tokens, odim - 1) : "", score:best?.score ?? null,
-    tokens:best ? best.yseq.length - 2 : 0, encMs:t1 - t0, decMs:performance.now() - t1, steps };
+  const r = await runner.read(video, n, { beam, maxTokens:MAX_TOKENS, shouldStop });
+  if (!r) return null;
+  const { yseq, ...rest } = r;
+  return { id, final, ...rest };
 }
 
 async function pump(){
-  if (busy || !enc) return;
+  if (busy || !runner) return;
   const job = finals.shift() || pendingPartial;
   if (!job) return;
   if (job === pendingPartial) pendingPartial = null;
   busy = true;
   try{
     const r = await recognize(job);
-    if (r) postMessage({ type:"result", ...r });
-    else postMessage({ type:"skipped", id:job.id, final:job.final });
+    postMessage(r ? { type:"result", ...r } : { type:"skipped", id:job.id, final:job.final });
   }catch(e){
     postMessage({ type:"error", id:job.id, final:job.final, stage:"inference", message:String(e?.message || e) });
   }finally{ busy = false; pump(); }

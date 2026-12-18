@@ -78,7 +78,10 @@ function endDetect(ended, i, M = 3, Dend = -10){
  * @param {Float32Array} p.ctc  CTC log-probs [T, odim]
  * @param {number} p.T
  * @param {number} p.odim
- * @param {(yseqs:number[][]) => Promise<Float32Array>} p.decodeStep  decoder log-probs [B, odim] for the last position
+ * @param {(yseqs:number[][], states:any[]) => Promise<Float32Array|{logp:Float32Array, states:any[]}>} p.decodeStep
+ *   decoder log-probs [B, odim] for the last position; a stateful decoder also returns each row's next state
+ *   (its cache), which that row's children inherit
+ * @param {*} [p.decState]  the first hypothesis's decoder state (an empty cache)
  * @param {number} [p.beam=10] @param {number} [p.ctcWeight=0.1] @param {number} [p.penalty=0.5]
  * @param {number} [p.sos] @param {number} [p.eos] @param {number} [p.blank=0] @param {number} [p.nbest=1]
  * @param {() => boolean} [p.shouldStop]  checked between steps so a newer request can cancel this one
@@ -86,13 +89,14 @@ function endDetect(ended, i, M = 3, Dend = -10){
  * @returns {Promise<{yseq:number[], score:number}[]>}  best first; yseq includes sos and eos
  */
 export async function beamSearch({ ctc, T, odim, decodeStep, beam = 10, ctcWeight = 0.1, penalty = 0.5,
-  sos = odim - 1, eos = odim - 1, blank = 0, nbest = 1, shouldStop, maxlen = T }){
+  sos = odim - 1, eos = odim - 1, blank = 0, nbest = 1, shouldStop, maxlen = T, decState = null }){
   const preBeam = Math.floor(1.5 * beam);
-  let running = [{ yseq:[sos], score:0, ctc:initCtcState(ctc, T, odim, blank) }];
+  let running = [{ yseq:[sos], score:0, ctc:initCtcState(ctc, T, odim, blank), dec:decState }];
   const ended = [];
   for (let i = 0; i < maxlen; i++){
     if (shouldStop?.()) return [];
-    const dec = await decodeStep(running.map(h => h.yseq));
+    const res = await decodeStep(running.map(h => h.yseq), running.map(h => h.dec));
+    const dec = res.logp ?? res, nextStates = res.states;
     const cand = [];                                     // { h, tok, score, r, s }
     for (let b = 0; b < running.length; b++){
       const h = running[b], d = dec.subarray(b * odim, (b + 1) * odim);
@@ -106,7 +110,7 @@ export async function beamSearch({ ctc, T, odim, decodeStep, beam = 10, ctcWeigh
       }
     }
     cand.sort((x, y) => y.score - x.score);
-    let next = cand.slice(0, beam).map(c => ({ yseq:[...running[c.b].yseq, c.tok], score:c.score, ctc:{ r:c.r, s:c.s } }));
+    let next = cand.slice(0, beam).map(c => ({ yseq:[...running[c.b].yseq, c.tok], score:c.score, ctc:{ r:c.r, s:c.s }, dec:nextStates ? nextStates[c.b] : null }));
     if (i === maxlen - 1) next = next.map(h => ({ ...h, yseq:[...h.yseq, eos] }));   // as ESPnet: every hypothesis ends here
     running = [];
     for (const h of next) (h.yseq[h.yseq.length - 1] === eos ? ended : running).push(h);
@@ -116,9 +120,11 @@ export async function beamSearch({ ctc, T, odim, decodeStep, beam = 10, ctcWeigh
   return ended.sort((a, b) => b.score - a.score).slice(0, nbest).map(({ yseq, score }) => ({ yseq, score }));
 }
 
-/** Token ids (without sos/eos) to text. SentencePiece pieces use "▁" for a word start. */
+/** Token ids (without sos/eos) to text. Character models mark spaces with "<space>"; SentencePiece
+ *  models start words with "▁". Unknown-token markers are dropped. */
 export function detokenize(yseq, tokens, eos){
-  return yseq.filter(t => t !== eos && t > 0).map(t => tokens[t] ?? "").join("").replace(/▁/g, " ").replace(/<eos>|<unk>/g, "").trim().replace(/\s+/g, " ");
+  return yseq.filter(t => t !== eos && t > 0).map(t => tokens[t] ?? "").join("")
+    .replace(/<space>|▁/g, " ").replace(/<eos>|<unk>/g, "").trim().replace(/\s+/g, " ");
 }
 
 export const _internals = { lae, ctcScores, initCtcState, topK, endDetect };

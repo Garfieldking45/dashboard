@@ -166,14 +166,14 @@ export default function lipread(app){
         <dl class="kv">
           <dt>Name</dt><dd><a href="${MODEL_INFO.source}" target="_blank" rel="noopener">${esc(MODEL_INFO.name)}</a><br><span class="dim">${esc(MODEL_INFO.paper)}</span></dd>
           <dt>Runtime</dt><dd>ONNX Runtime Web ${esc(i.ortVersion)} · ${i.ep === "webgpu" ? "WebGPU (some steps may run on the CPU)" : "WebAssembly"}${threadsNote}</dd>
-          <dt>Files</dt><dd>encoder ${mb(i.sizes.encoder)}, decoder ${mb(i.sizes.decoder)}, from ${esc(i.from)}, loaded in ${(i.loadMs / 1000).toFixed(1)} s</dd>
+          <dt>Files</dt><dd>encoder ${mb(i.sizes.encoder)}, decoder ${mb(i.sizes.decoder)}, from ${esc(i.from)}, loaded in ${(i.loadMs / 1000).toFixed(1)} s. ${esc(MODEL_INFO.detail)}</dd>
           <dt>Text</dt><dd>The model's own reading. No language model rewrites it, and no confidence is shown because its scores aren't calibrated probabilities.</dd>
           <dt>License</dt><dd>${esc(MODEL_INFO.license)}</dd>
         </dl>
         <div class="row"><label class="btn">Load other files<input type="file" id="pick" accept=".onnx" multiple hidden></label><button class="btn" id="forget" type="button">Forget saved model</button></div>`;
     } else if (s.state === "missing" || s.state === "error"){
       box.innerHTML = `${s.state === "error" ? `<p class="callout bad">${esc(s.message)}</p>` : ""}
-        <p class="sub">The model runs entirely on this device. Pick its two files once (about 49 MB: an encoder and a decoder .onnx) and they're saved in this browser for next time. <a href="${DOCS}" target="_blank" rel="noopener">Where the files come from</a></p>
+        <p class="sub">The model runs entirely on this device. Pick its two files once (about 110 MB: an encoder and a decoder .onnx) and they're saved in this browser for next time. <a href="${DOCS}" target="_blank" rel="noopener">Where the files come from</a></p>
         <div class="row"><label class="btn primary">Pick model files<input type="file" id="pick" accept=".onnx" multiple hidden></label>${s.state === "error" ? `<button class="btn" id="retry" type="button">Try again</button>` : ""}</div>`;
     } else {
       const pct = s.total ? ` ${Math.round(s.got / s.total * 100)}%` : "";

@@ -8,6 +8,7 @@ export const MODEL_INFO = {
   paper:"Ma, Petridis, Pantic (2022), Visual Speech Recognition for Multiple Languages in the Wild",
   source:"https://github.com/mpc001/Visual_Speech_Recognition_for_Multiple_Languages",
   license:"Code BSD-style; weights trained on LRS3 (TED, CC BY-NC-ND) and BBC data: research and private study only, no commercial use.",
+  detail:"Character-level model (letters, digits, apostrophe), 52.5M parameters, weights stored as float16.",
   files:{ encoder:"lrs3-vsr-encoder.onnx", decoder:"lrs3-vsr-decoder.onnx" },
 };
 const BASE = new URL("../../../models/vsr/", import.meta.url);
@@ -40,11 +41,11 @@ export const cache = {
   clear:() => cacheOp("readwrite", st => { st.clear(); }),
 };
 
-async function fetchTokens(){
-  const r = await fetch(new URL("units.txt", BASE));
-  if (!r.ok) throw new Error("Couldn't load the word list (models/vsr/units.txt).");
-  const units = (await r.text()).split("\n").filter(Boolean).map(l => l.split(" ")[0]);
-  return ["<blank>", ...units, "<eos>"];                       // as the model repo builds it: 5049 entries
+// Token lists by model; the worker picks the one whose length matches the model's output size.
+async function fetchTokenLists(){
+  const r = await fetch(new URL("tokens.json", BASE));
+  if (!r.ok) throw new Error("Couldn't load the model's token list (models/vsr/tokens.json).");
+  return Object.values(await r.json());
 }
 
 async function fetchWithProgress(url, onProgress){
@@ -81,9 +82,9 @@ export function createVsrEngine({ onStatus = () => {} } = {}){
   async function boot(files, from, sizes){
     status({ state:"starting", message:"Starting the model…" });
     worker?.terminate(); startWorker();
-    const tokens = await fetchTokens();
+    const tokenLists = await fetchTokenLists();
     const done = new Promise((res, rej) => waiting.set("load", { res, rej }));
-    worker.postMessage({ type:"load", encoder:files.encoder, decoder:files.decoder, tokens }, [files.encoder, files.decoder]);
+    worker.postMessage({ type:"load", encoder:files.encoder, decoder:files.decoder, tokenLists }, [files.encoder, files.decoder]);
     const m = await done;
     info = { ...MODEL_INFO, ep:m.ep, threads:m.threads, loadMs:m.ms, ortVersion:m.ortVersion, from, sizes };
     status({ state:"ready", info });

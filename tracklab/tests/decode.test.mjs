@@ -104,4 +104,6 @@ test("detokenize joins word pieces and drops markers", () => {
   const tokens = ["<blank>", "▁HELLO", "▁WOR", "LD", "<unk>", "<eos>"];
   assert.equal(detokenize([5, 1, 2, 3, 5], tokens, 5), "HELLO WORLD");
   assert.equal(detokenize([5, 4, 1, 5], tokens, 5), "HELLO");
+  const chars = ["<blank>", "<unk>", "<space>", "H", "I", "<eos>"];
+  assert.equal(detokenize([5, 3, 4, 2, 3, 4, 5], chars, 5), "HI HI", "character model spaces");
 });
