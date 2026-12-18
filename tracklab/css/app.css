@@ -90,6 +90,7 @@ label.field{display:inline-flex;align-items:center;gap:8px;font-size:15px}
 .field select,.field input,input.text{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);font-size:16px}
 .field input[type=number]{width:96px}
 input[type=range]{accent-color:var(--accent);width:100%}
+label.field input[type=range]{flex:1;width:auto;min-width:0}
 .callout{font-size:14px;margin:0 0 14px;padding:9px 12px;border-radius:var(--radius);background:var(--soft)}
 .callout.good{color:var(--ok)}
 .callout.bad{color:var(--accent)}

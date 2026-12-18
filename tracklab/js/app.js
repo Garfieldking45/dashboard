@@ -20,6 +20,7 @@ export const MODES = [
   { id:"asl",         group:"Body and hands",    title:"ASL fingerspelling",    blurb:"Teach it your hand letters, then spell words to type them." },
   { id:"rps",         group:"Body and hands",    title:"Rock paper scissors",   blurb:"Play against the computer with your hand." },
   { id:"draw",        group:"Body and hands",    title:"Air draw",              blurb:"Pinch to draw in the air, with hand-sign controls." },
+  { id:"write",       group:"Body and hands",    title:"Handwriting",           blurb:"Write with a real pen. It tracks the pen and reads your words." },
   { id:"throw",       group:"Sports",            title:"Throw speed",           blurb:"How fast you threw or kicked a ball." },
   { id:"shots",       group:"Sports",            title:"Shot and juggling counter", blurb:"Counts juggling touches, or shots through a hoop." },
   { id:"speedometer", group:"Phone sensors",     title:"Speedometer",           blurb:"How fast you're going, from GPS, with a windshield display." },
@@ -72,7 +73,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && wa
 
 /* ---------- camera ---------- */
 const video = $("video"), canvas = $("overlay"), ctx = canvas.getContext("2d");
-const cam = { stream:null, facing:"", mirror:true, want:"" };
+const cam = { stream:null, facing:"", mirror:true, autoMirror:true, want:"" };
 
 async function openCamera(pick){
   const stream = await navigator.mediaDevices.getUserMedia({ video:{ ...pick, width:{ ideal:960 }, height:{ ideal:720 } }, audio:false });
@@ -82,11 +83,16 @@ async function openCamera(pick){
   canvas.width = video.videoWidth; canvas.height = video.videoHeight;
   cam.facing = stream.getVideoTracks()[0].getSettings().facingMode || "";
   // Mirror selfie views. Laptop webcams don't report a direction, and they face you, so mirror those too.
-  cam.mirror = cam.facing !== "environment" && !(cam.facing === "" && pick.facingMode?.exact === "environment");
-  $("cam").classList.toggle("mirror", cam.mirror);
+  cam.autoMirror = cam.facing !== "environment" && !(cam.facing === "" && pick.facingMode?.exact === "environment");
+  applyMirror();
   const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
   $("flipBtn").hidden = cams.length < 2;
   lastVideoTime = -1;
+}
+// A mode can turn mirroring off (a camera looking down at paper should show writing the right way round).
+function applyMirror(){
+  cam.mirror = !!cam.autoMirror && !current_mode?.noMirror;
+  $("cam").classList.toggle("mirror", cam.mirror);
 }
 function stopCamera(){
   cam.stream?.getTracks().forEach(t => t.stop());
@@ -266,6 +272,7 @@ async function route(){
     status("Camera blocked", true); return;
   }
   if (token !== loadToken) return;
+  applyMirror();
   const need = Object.keys(mode.models || {});
   const progress = {};
   const show = () => {
