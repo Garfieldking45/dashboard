@@ -8,12 +8,14 @@ const $ = id => document.getElementById(id);
 
 export const MODES = [
   { id:"lipread",     group:"Face",              title:"Lip Reader",            blurb:"Mouth sentences silently and a lip-reading model reads them." },
+  { id:"gaze",        group:"Face",              title:"Eye tracking",          blurb:"Draws a line where each person is looking, several people at once." },
   { id:"focus",       group:"Face",              title:"Focus tracker",         blurb:"Scores a study session: sleepy eyes, looking away, phone pickups." },
   { id:"facegames",   group:"Face",              title:"Face games",            blurb:"Staring contest and a don't-laugh challenge, solo or with a friend." },
   { id:"speed",       group:"People and things", title:"Speed",                 blurb:"How fast cars and people are going, several at once." },
   { id:"phone",       group:"People and things", title:"Phone check",           blurb:"Spots who's on their phone and for how long." },
   { id:"counter",     group:"People and things", title:"People and car counter",blurb:"Counts everything that crosses a line you draw." },
   { id:"finder",      group:"People and things", title:"Object finder",         blurb:"Names what it sees, or alerts you when something shows up." },
+  { id:"photo",       group:"People and things", title:"Photo spot",            blurb:"Finds the best framing, tells you where to move, and scans a place for its best views." },
   { id:"distance",    group:"People and things", title:"Distance finder",       blurb:"How far away people and cars are." },
   { id:"reps",        group:"Body and hands",    title:"Rep counter",           blurb:"Counts squats and push-ups and checks your form." },
   { id:"posture",     group:"Body and hands",    title:"Posture alert",         blurb:"Nudges you when you slouch at your desk." },
@@ -84,7 +86,7 @@ async function openCamera(pick){
   cam.facing = stream.getVideoTracks()[0].getSettings().facingMode || "";
   // Mirror selfie views. Laptop webcams don't report a direction, and they face you, so mirror those too.
   cam.autoMirror = cam.facing !== "environment" && !(cam.facing === "" && pick.facingMode?.exact === "environment");
-  applyMirror();
+  applyMirror(); fitView();
   const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
   $("flipBtn").hidden = cams.length < 2;
   lastVideoTime = -1;
@@ -93,6 +95,12 @@ async function openCamera(pick){
 function applyMirror(){
   cam.mirror = !!cam.autoMirror && !current_mode?.noMirror;
   $("cam").classList.toggle("mirror", cam.mirror);
+}
+// Most modes crop the picture to a 4:3 window. Modes that need every edge visible set fullView.
+function fitView(){
+  const full = !!current_mode?.fullView && canvas.height > 0;
+  $("cam").classList.toggle("full", full);
+  $("cam").style.setProperty("--ar", full ? canvas.width / canvas.height : "");
 }
 function stopCamera(){
   cam.stream?.getTracks().forEach(t => t.stop());
@@ -272,7 +280,7 @@ async function route(){
     status("Camera blocked", true); return;
   }
   if (token !== loadToken) return;
-  applyMirror();
+  applyMirror(); fitView();
   const need = Object.keys(mode.models || {});
   const progress = {};
   const show = () => {
@@ -305,7 +313,7 @@ function runFrame(force){
   if (!mode?.frame || !mode.camera || !$("camMsg").hidden || video.readyState < 2) return;
   if (!force && video.currentTime === lastVideoTime) return;
   lastVideoTime = video.currentTime;
-  if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight){ canvas.width = video.videoWidth; canvas.height = video.videoHeight; }
+  if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight){ canvas.width = video.videoWidth; canvas.height = video.videoHeight; fitView(); }
   try{ mode.frame(performance.now()); frameErr = false; }
   catch(e){ if (!frameErr){ console.error(e); status("Something went wrong reading the camera. Try reloading.", true); } frameErr = true; }
 }
